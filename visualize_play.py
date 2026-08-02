@@ -7,18 +7,19 @@ import numpy as np
 import pygame
 from typing import Optional
 
-from custom_mario import CustomMarioEnv
+from custom_mario.mario_env import CustomMarioEnv
 
 # Pygame Key mapping for manual human play mode
 ACTION_MAP = {
     # (K_LEFT, K_RIGHT, K_SPACE / K_UP) -> Action integer
     (False, False, False): 0,  # Idle
-    (True,  False, False): 1,  # Left
-    (False, True,  False): 2,  # Right
-    (False, False, True ): 3,  # Jump
-    (False, True,  True ): 4,  # Right + Jump
-    (True,  False, True ): 5,  # Left + Jump
+    (True, False, False): 1,  # Left
+    (False, True, False): 2,  # Right
+    (False, False, True): 3,  # Jump
+    (False, True, True): 4,  # Right + Jump
+    (True, False, True): 5,  # Left + Jump
 }
+
 
 def play_human(env: CustomMarioEnv, fps: int = 30):
     """
@@ -36,7 +37,6 @@ def play_human(env: CustomMarioEnv, fps: int = 30):
     font = pygame.font.SysFont("Arial", 20, bold=True)
 
     while not (terminated or truncated):
-        # Handle Pygame event loop
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 env.close()
@@ -52,19 +52,23 @@ def play_human(env: CustomMarioEnv, fps: int = 30):
         right = keys[pygame.K_RIGHT] or keys[pygame.K_d]
         jump = keys[pygame.K_SPACE] or keys[pygame.K_UP] or keys[pygame.K_w]
 
-        action = ACTION_MAP.get((left, right, jump), 2 if right else (1 if left else (3 if jump else 0)))
+        action = ACTION_MAP.get(
+            (left, right, jump), 2 if right else (1 if left else (3 if jump else 0))
+        )
 
         obs, reward, terminated, truncated, info = env.step(action)
-        env.render()
 
-        # Render HUD overlay
+        # Render scene first, then HUD, then flip display once per frame
+        env.render()
         _render_hud(env.screen, font, info, action, mode_title="Human Play")
         pygame.display.update()
 
         clock.tick(fps)
 
     env.close()
-    print(f"\nGame Over! Max X: {info.get('max_x', 0):.1f} | Survival Steps: {info.get('survival_steps', 0)}")
+    print(
+        f"\nGame Over! Max X: {info.get('max_x', 0):.1f} | Survival Steps: {info.get('survival_steps', 0)}"
+    )
 
 
 def play_ppo_lstm(env: CustomMarioEnv, model_path: str, fps: int = 30):
@@ -75,7 +79,9 @@ def play_ppo_lstm(env: CustomMarioEnv, model_path: str, fps: int = 30):
 
     print(f"\n=== Playing PPO-LSTM Model ({model_path}) ===")
     if not os.path.exists(model_path):
-        print(f"Error: Model path '{model_path}' not found! Train PPO-LSTM first using train_ppo_lstm.py")
+        print(
+            f"Error: Model path '{model_path}' not found! Train PPO-LSTM first using train_ppo_lstm.py"
+        )
         return
 
     model = RecurrentPPO.load(model_path, env=env)
@@ -99,10 +105,7 @@ def play_ppo_lstm(env: CustomMarioEnv, model_path: str, fps: int = 30):
                 return
 
         action, lstm_states = model.predict(
-            obs,
-            state=lstm_states,
-            episode_start=episode_starts,
-            deterministic=True
+            obs, state=lstm_states, episode_start=episode_starts, deterministic=True
         )
         episode_starts[0] = False
 
@@ -115,7 +118,9 @@ def play_ppo_lstm(env: CustomMarioEnv, model_path: str, fps: int = 30):
         clock.tick(fps)
 
     env.close()
-    print(f"\nEpisode Complete! Level Completed: {info.get('level_completed', False)} | Max X: {info.get('max_x', 0):.1f} | Survival Steps: {info.get('survival_steps', 0)}")
+    print(
+        f"\nEpisode Complete! Level Completed: {info.get('level_completed', False)} | Max X: {info.get('max_x', 0):.1f} | Survival Steps: {info.get('survival_steps', 0)}"
+    )
 
 
 def play_dreamerv3(env: CustomMarioEnv, logdir: str, fps: int = 30):
@@ -125,15 +130,17 @@ def play_dreamerv3(env: CustomMarioEnv, logdir: str, fps: int = 30):
     dreamer_dir = pathlib.Path(__file__).parent / "dreamerv3"
     sys.path.insert(0, str(dreamer_dir))
 
-    import elements
-    import embodied
+    from dreamerv3 import elements
+    from dreamerv3 import embodied
     from embodied.envs.from_gym import FromGym
     import ruamel.yaml as yaml
 
     print(f"\n=== Playing Dreamer-v3 Model ({logdir}) ===")
     ckpt_dir = pathlib.Path(logdir) / "ckpt"
     if not ckpt_dir.exists():
-        print(f"Error: Checkpoint dir '{ckpt_dir}' not found! Train Dreamer-v3 first using train_dreamerv3.py")
+        print(
+            f"Error: Checkpoint dir '{ckpt_dir}' not found! Train Dreamer-v3 first using train_dreamerv3.py"
+        )
         return
 
     configs_path = dreamer_dir / "dreamerv3" / "configs.yaml"
@@ -141,14 +148,16 @@ def play_dreamerv3(env: CustomMarioEnv, logdir: str, fps: int = 30):
 
     config = elements.Config(configs["defaults"])
     config = config.update(configs["size100m"])
-    config = config.update({
-        "logdir": logdir,
-        "task": "mario_custom",
-        "jax.compute_dtype": "float32",
-        "run.envs": 1,
-        "batch_size": 16,
-        "batch_length": 64,
-    })
+    config = config.update(
+        {
+            "logdir": logdir,
+            "task": "mario_custom",
+            "jax.compute_dtype": "float32",
+            "run.envs": 1,
+            "batch_size": 16,
+            "batch_length": 64,
+        }
+    )
 
     emb_env = FromGym(env, obs_key="vector")
     agent = embodied.jax.Agent(emb_env.obs_space, emb_env.act_space, config)
@@ -172,7 +181,11 @@ def play_dreamerv3(env: CustomMarioEnv, logdir: str, fps: int = 30):
                 env.close()
                 return
 
-        obs_batch = {k: np.stack([driver_obs[k]]) for k in driver_obs.keys() if not k.startswith("log/")}
+        obs_batch = {
+            k: np.stack([driver_obs[k]])
+            for k in driver_obs.keys()
+            if not k.startswith("log/")
+        }
         carry, acts, outs = policy(carry, obs_batch)
         action = int(acts["action"][0])
 
@@ -188,7 +201,9 @@ def play_dreamerv3(env: CustomMarioEnv, logdir: str, fps: int = 30):
             break
 
     env.close()
-    print(f"\nEpisode Complete! Level Completed: {info.get('level_completed', False)} | Max X: {info.get('max_x', 0):.1f} | Survival Steps: {info.get('survival_steps', 0)}")
+    print(
+        f"\nEpisode Complete! Level Completed: {info.get('level_completed', False)} | Max X: {info.get('max_x', 0):.1f} | Survival Steps: {info.get('survival_steps', 0)}"
+    )
 
 
 def _render_hud(screen, font, info, action, mode_title="Agent"):
@@ -209,27 +224,70 @@ def _render_hud(screen, font, info, action, mode_title="Agent"):
     banner.fill((0, 0, 0))
     screen.blit(banner, (10, 10))
 
-    text1 = font.render(f"[{mode_title}] Action: {act_str:10s} | Max X: {max_x:6.1f} | Steps: {steps:4d}", True, (255, 255, 255))
-    text2 = font.render(f"Hidden Physics: Gravity (g) = {g:.3f} | Friction (µ) = {f:.3f}", True, (255, 255, 0))
+    text1 = font.render(
+        f"[{mode_title}] Action: {act_str:10s} | Max X: {max_x:6.1f} | Steps: {steps:4d}",
+        True,
+        (255, 255, 255),
+    )
+    text2 = font.render(
+        f"Hidden Physics: Gravity (g) = {g:.3f} | Friction (µ) = {f:.3f}",
+        True,
+        (255, 255, 0),
+    )
 
     screen.blit(text1, (20, 14))
     screen.blit(text2, (20, 32))
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Live Pygame Gameplay Viewer for Mario Research Models")
-    parser.add_argument("--model", type=str, choices=["dreamerv3", "ppo_lstm", "human"], default="dreamerv3", help="Model type to visualize (dreamerv3, ppo_lstm, human)")
-    parser.add_argument("--ppo_path", type=str, default="./models/ppo_lstm_mario.zip", help="Path to PPO-LSTM model file")
-    parser.add_argument("--logdir", type=str, default="./logs/dreamerv3", help="Logdir of Dreamer-v3 model")
-    parser.add_argument("--physics", type=str, choices=["default", "in_distribution", "moon_ice", "jupiter_mud", "low_gravity_slippery", "high_gravity_slippery"], default="default", help="Physics environment mode or preset")
-    parser.add_argument("--fps", type=int, default=30, help="Target render FPS (default: 30)")
+    parser = argparse.ArgumentParser(
+        description="Live Pygame Gameplay Viewer for Mario Research Models"
+    )
+    parser.add_argument(
+        "--model",
+        type=str,
+        choices=["dreamerv3", "ppo_lstm", "human"],
+        default="dreamerv3",
+        help="Model type to visualize (dreamerv3, ppo_lstm, human)",
+    )
+    parser.add_argument(
+        "--ppo_path",
+        type=str,
+        default="./models/ppo_lstm_mario.zip",
+        help="Path to PPO-LSTM model file",
+    )
+    parser.add_argument(
+        "--logdir",
+        type=str,
+        default="./logs/dreamerv3",
+        help="Logdir of Dreamer-v3 model",
+    )
+    parser.add_argument(
+        "--physics",
+        type=str,
+        choices=[
+            "default",
+            "in_distribution",
+            "moon_ice",
+            "jupiter_mud",
+            "low_gravity_slippery",
+            "high_gravity_slippery",
+        ],
+        default="default",
+        help="Physics environment mode or preset",
+    )
+    parser.add_argument(
+        "--fps", type=int, default=30, help="Target render FPS (default: 30)"
+    )
     args = parser.parse_args()
 
     # Create visual env with render_mode="human"
     if args.physics in ["default", "in_distribution"]:
         env = CustomMarioEnv(render_mode="human", physics_mode=args.physics)
     else:
-        env = CustomMarioEnv(render_mode="human", physics_mode="ood", ood_preset=args.physics)
+        env = CustomMarioEnv(
+            render_mode="human", physics_mode="ood", ood_preset=args.physics
+        )
 
     if args.model == "human":
         play_human(env, fps=args.fps)
